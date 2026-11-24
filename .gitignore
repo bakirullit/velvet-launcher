@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-electron/
+dist-pack/
+out/
+release/
+runtime/
+*.log
+.env
+.env.*
+.DS_Store

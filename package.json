@@ -1,0 +1,45 @@
+{
+  "name": "velvet-launcher",
+  "version": "1.0.0",
+  "description": "Velvet Launcher for AITU Gaming — Minecraft 1.21.1 NeoForge 21.1.264",
+  "main": "dist-electron/main.js",
+  "author": "AITU Gaming",
+  "license": "MIT",
+  "scripts": {
+    "dev": "tsx scripts/dev.ts",
+    "build:main": "esbuild src/main/index.ts --bundle --platform=node --target=node20 --format=cjs --outfile=dist-electron/main.js --external:electron --alias:@xmcl/unzip=./node_modules/@xmcl/unzip/dist/index.js --alias:@xmcl/nbt=./node_modules/@xmcl/nbt/dist/index.js --sourcemap && esbuild src/preload/index.ts --bundle --platform=node --target=node20 --format=cjs --outfile=dist-electron/preload.js --external:electron --sourcemap",
+    "build:renderer": "vite build",
+    "build": "npm run build:main && npm run build:renderer",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && vue-tsc --noEmit -p tsconfig.json",
+    "build:manifest": "tsx scripts/build-manifest.ts"
+  },
+  "dependencies": {
+    "@xmcl/core": "^2.16.3",
+    "@xmcl/file-transfer": "^2.1.4",
+    "@xmcl/installer": "^6.3.7",
+    "@xmcl/nbt": "^3.0.3",
+    "@xmcl/unzip": "^1.0.1",
+    "tar": "^7.4.3",
+    "undici": "^7.10.0",
+    "vue": "^3.5.13"
+  },
+  "overrides": {
+    "@xmcl/asm": "^1.0.1",
+    "@xmcl/bytebuffer": "^0.1.1",
+    "@xmcl/core": "^2.16.3",
+    "@xmcl/file-transfer": "^2.1.4",
+    "@xmcl/forge-site-parser": "^2.0.9",
+    "@xmcl/unzip": "^2.2.0",
+    "@xmcl/yauzl": "^2.10.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "electron": "^35.1.5",
+    "esbuild": "^0.25.2",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.5",
+    "vue-tsc": "^2.2.8"
+  }
+}
