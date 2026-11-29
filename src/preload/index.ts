@@ -10,7 +10,12 @@ export interface VelvetBridge {
   getStatus: () => Promise<LauncherStatusSnapshot>
   checkUpdates: () => Promise<LauncherStatusSnapshot>
   primaryAction: () => Promise<LauncherStatusSnapshot>
-  login: () => Promise<LauncherStatusSnapshot>
+  requestAuthCode: (telegramTag: string, minecraftNickname: string) => Promise<{ message: string }>
+  verifyAuthCode: (
+    telegramTag: string,
+    code: string,
+    minecraftNickname: string,
+  ) => Promise<LauncherStatusSnapshot>
   logout: () => Promise<LauncherStatusSnapshot>
   saveSettings: (partial: Partial<LauncherSettings>) => Promise<LauncherStatusSnapshot>
   openGameDir: () => Promise<void>
@@ -34,7 +39,10 @@ const api: VelvetBridge = {
   getStatus: () => ipcRenderer.invoke('launcher:getStatus'),
   checkUpdates: () => ipcRenderer.invoke('launcher:checkUpdates'),
   primaryAction: () => ipcRenderer.invoke('launcher:primaryAction'),
-  login: () => ipcRenderer.invoke('launcher:login'),
+  requestAuthCode: (telegramTag, minecraftNickname) =>
+    ipcRenderer.invoke('launcher:requestAuthCode', telegramTag, minecraftNickname),
+  verifyAuthCode: (telegramTag, code, minecraftNickname) =>
+    ipcRenderer.invoke('launcher:verifyAuthCode', telegramTag, code, minecraftNickname),
   logout: () => ipcRenderer.invoke('launcher:logout'),
   saveSettings: (partial) => ipcRenderer.invoke('launcher:saveSettings', partial),
   openGameDir: () => ipcRenderer.invoke('launcher:openGameDir'),

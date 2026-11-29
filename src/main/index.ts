@@ -22,7 +22,14 @@ import type {
   LauncherStatusSnapshot,
   ProgressPayload,
 } from '../shared/types'
-import { clearAccount, ensureValidSession, loadAccount, loginWithAituHub } from './auth/aituAuth'
+import {
+  clearAccount,
+  ensureValidSession,
+  loadAccount,
+  requestAuthCode,
+  verifyAuthCode,
+  writeMinecraftSessionFile,
+} from './auth/aituAuth'
 import { ensureJava21, getRuntimeJavaExe } from './launcher/java'
 import { launchMinecraftClient } from './launcher/launch'
 import {
@@ -115,6 +122,8 @@ async function buildStatusSnapshot(): Promise<LauncherStatusSnapshot> {
           id: account.id,
           username: account.username,
           uuid: account.uuid,
+          telegramId: account.telegramId,
+          telegramTag: account.telegramTag,
           expiresAt: account.expiresAt,
           avatarUrl: account.avatarUrl,
         }
@@ -175,6 +184,7 @@ async function runLaunch(): Promise<void> {
 
   const javaPath = await ensureJava21(baseDir, emitProgress)
   const versionId = await ensureMinecraftAndNeoForge(settings.gameDir, javaPath, emitProgress)
+  await writeMinecraftSessionFile(settings.gameDir, account)
 
   activeChild = await launchMinecraftClient({
     gameDir: settings.gameDir,
@@ -239,22 +249,44 @@ function registerIpcHandlers(): void {
     return buildStatusSnapshot()
   })
 
-  ipcMain.handle('launcher:login', async () => {
-    lastError = null
-    const settings = await loadSettings()
-    try {
-      await loginWithAituHub(settings.authHubUrl)
-    } catch (err) {
-      lastError = err instanceof Error ? err.message : String(err)
-      throw err
-    } finally {
-      await pushStatus()
-    }
-    return buildStatusSnapshot()
-  })
+  ipcMain.handle(
+    'launcher:requestAuthCode',
+    async (_event, telegramTag: string, minecraftNickname: string) => {
+      lastError = null
+      const settings = await loadSettings()
+      return requestAuthCode(settings.authHubUrl, telegramTag, minecraftNickname)
+    },
+  )
+
+  ipcMain.handle(
+    'launcher:verifyAuthCode',
+    async (_event, telegramTag: string, code: string, minecraftNickname: string) => {
+      lastError = null
+      const settings = await loadSettings()
+      try {
+        const account = await verifyAuthCode(
+          settings.authHubUrl,
+          telegramTag,
+          code,
+          minecraftNickname,
+        )
+        if (existsSync(settings.gameDir)) {
+          await writeMinecraftSessionFile(settings.gameDir, account)
+        }
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err)
+        throw err
+      } finally {
+        await pushStatus()
+      }
+      return buildStatusSnapshot()
+    },
+  )
 
   ipcMain.handle('launcher:logout', async () => {
+    const settings = await loadSettings()
     await clearAccount()
+    await rm(join(settings.gameDir, 'config', 'aitu_session.json'), { force: true })
     return pushStatus()
   })
 

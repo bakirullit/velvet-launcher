@@ -11,6 +11,7 @@ import ToastContainer, { type ToastItem } from './components/ToastContainer.vue'
 type TabId = 'home' | 'account' | 'settings' | 'logs'
 
 const SUPPORT_URL = 'https://t.me/aitu_gaming'
+const BOT_URL = 'https://t.me/aitu_gaming_bot'
 const RAM_PRESETS = [4, 6, 8, 10, 12, 16] as const
 
 const status = ref<LauncherStatusSnapshot | null>(null)
@@ -22,6 +23,11 @@ const progress = ref<ProgressPayload>({
 const logs = ref<string[]>([])
 const activeTab = ref<TabId>('home')
 const authBusy = ref(false)
+const otpStep = ref<1 | 2>(1)
+const telegramTagInput = ref('')
+const minecraftNickInput = ref('')
+const otpCodeInput = ref('')
+const authError = ref<string | null>(null)
 const crashAlert = ref<GameExitInfo | null>(null)
 const toasts = ref<ToastItem[]>([])
 let nextToastId = 1
@@ -29,9 +35,9 @@ let nextToastId = 1
 const settingsForm = reactive<LauncherSettings>({
   memoryGb: 8,
   manifestUrl: 'http://127.0.0.1:8080/manifest.json',
-  serverAddress: 'play.aitu-gaming.kz:25565',
+  serverAddress: 'mc.y-not-devs.com',
   serverName: 'AITU Gaming — NorthGrid',
-  authHubUrl: 'https://hub.aitu-gaming.kz',
+  authHubUrl: 'https://aitu-gaming-hub.y-not-devs.com',
   gameDir: '',
   javaArgsExtra: '',
   minimizeOnLaunch: true,
@@ -117,22 +123,62 @@ async function handlePrimaryAction(): Promise<void> {
   }
 }
 
-async function handleLogin(): Promise<void> {
+function formatIpcError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err)
+  return raw.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/i, '').trim()
+}
+
+async function handleRequestCode(): Promise<void> {
   authBusy.value = true
+  authError.value = null
   try {
-    status.value = await window.velvet.login()
-    if (status.value.account) {
-      pushToast(`Вход выполнен: ${status.value.account.username}`, 'success')
-    }
+    const res = await window.velvet.requestAuthCode(
+      telegramTagInput.value,
+      minecraftNickInput.value,
+    )
+    otpStep.value = 2
+    pushToast(res.message, 'success')
   } catch (err) {
-    pushToast(err instanceof Error ? err.message : 'Ошибка авторизации', 'error')
+    const msg = formatIpcError(err) || 'Не удалось запросить код'
+    authError.value = msg
+    pushToast(msg, 'error')
   } finally {
     authBusy.value = false
   }
 }
 
+async function handleVerifyCode(): Promise<void> {
+  authBusy.value = true
+  authError.value = null
+  try {
+    status.value = await window.velvet.verifyAuthCode(
+      telegramTagInput.value,
+      otpCodeInput.value,
+      minecraftNickInput.value,
+    )
+    if (status.value.account) {
+      otpCodeInput.value = ''
+      otpStep.value = 1
+      pushToast(`Вход выполнен: ${status.value.account.username}`, 'success')
+    }
+  } catch (err) {
+    const msg = formatIpcError(err) || 'Неверный код подтверждения'
+    authError.value = msg
+    pushToast(msg, 'error')
+  } finally {
+    authBusy.value = false
+  }
+}
+
+function openBot(): void {
+  void window.velvet.openExternal(BOT_URL)
+}
+
 async function handleLogout(): Promise<void> {
   status.value = await window.velvet.logout()
+  otpStep.value = 1
+  otpCodeInput.value = ''
+  authError.value = null
   pushToast('Вы вышли из аккаунта', 'info')
 }
 
@@ -307,7 +353,7 @@ onUnmounted(() => {
           {{ status?.account ? status.account.username : 'Гость' }}
         </div>
         <div class="footer-tag mono">
-          {{ status?.account ? '@AITU_Hub · Активен' : 'Не авторизован' }}
+          {{ status?.account ? `${status.account.telegramTag} · Активен` : 'Не авторизован' }}
         </div>
       </div>
     </aside>
@@ -403,7 +449,7 @@ onUnmounted(() => {
         <!-- TAB: ACCOUNT -->
         <section v-else-if="activeTab === 'account'" class="column-container">
           <div class="page-head">
-            <div class="kicker mono">SSO / OAUTH 2.0 PKCE</div>
+            <div class="kicker mono">TELEGRAM OTP AUTH</div>
             <h1 class="page-title">Аккаунт AITU Gaming Hub</h1>
           </div>
 
@@ -415,14 +461,16 @@ onUnmounted(() => {
                 </div>
                 <div class="account-details">
                   <div class="account-nick">{{ status.account.username }}</div>
-                  <div class="account-uuid mono">{{ status.account.uuid }}</div>
+                  <div class="account-uuid mono">
+                    {{ status.account.telegramTag }} · ID {{ status.account.telegramId }}
+                  </div>
                 </div>
                 <button class="secondary-btn" @click="handleLogout">Выйти</button>
               </div>
               <div class="account-meta-grid">
                 <div class="meta-cell">
                   <span class="meta-label">Статус сессии</span>
-                  <span class="meta-value ok">Активна (safeStorage)</span>
+                  <span class="meta-value ok">Активна (safeStorage + aitu_session.json)</span>
                 </div>
                 <div class="meta-cell">
                   <span class="meta-label">Токен действителен до</span>
@@ -432,16 +480,99 @@ onUnmounted(() => {
             </template>
 
             <template v-else>
-              <div class="account-empty">
-                <div>
-                  <div class="account-nick">Профиль не привязан</div>
-                  <div class="account-sub">
-                    Авторизуйтесь через браузер в AITU Gaming Hub для доступа к серверу.
+              <div class="auth-form">
+                <div class="auth-form-head">
+                  <div>
+                    <div class="account-nick">
+                      {{ otpStep === 1 ? 'Вход через Telegram' : 'Подтверждение кода' }}
+                    </div>
+                    <div class="account-sub">
+                      <template v-if="otpStep === 1">
+                        Перед запросом кода откройте бота @aitu_gaming_bot и нажмите Start.
+                      </template>
+                      <template v-else>
+                        Введите код подтверждения, отправленный ботом для {{ telegramTagInput }}.
+                      </template>
+                    </div>
                   </div>
+                  <button class="secondary-btn" type="button" @click="openBot">
+                    Открыть @aitu_gaming_bot ↗
+                  </button>
                 </div>
-                <button class="primary-btn" :disabled="authBusy" @click="handleLogin">
-                  {{ authBusy ? 'Ожидание браузера...' : 'Войти через AITU Hub' }}
-                </button>
+
+                <div v-if="authError" class="error-box">
+                  <div class="error-head mono">ОШИБКА АВТОРИЗАЦИИ</div>
+                  <div class="error-msg">{{ authError }}</div>
+                </div>
+
+                <template v-if="otpStep === 1">
+                  <div class="auth-fields">
+                    <label class="field-group">
+                      <span class="field-label mono">Telegram @username</span>
+                      <input
+                        v-model="telegramTagInput"
+                        type="text"
+                        class="text-input mono"
+                        placeholder="@username"
+                        :disabled="authBusy"
+                        @keyup.enter="handleRequestCode"
+                      />
+                    </label>
+                    <label class="field-group">
+                      <span class="field-label mono">Ник в Minecraft</span>
+                      <input
+                        v-model="minecraftNickInput"
+                        type="text"
+                        class="text-input mono"
+                        placeholder="Player"
+                        :disabled="authBusy"
+                        @keyup.enter="handleRequestCode"
+                      />
+                    </label>
+                  </div>
+                  <div class="btn-row">
+                    <button
+                      class="primary-btn"
+                      :disabled="authBusy || !telegramTagInput.trim()"
+                      @click="handleRequestCode"
+                    >
+                      {{ authBusy ? 'Отправка...' : 'Запросить код' }}
+                    </button>
+                  </div>
+                </template>
+
+                <template v-else>
+                  <div class="auth-fields">
+                    <label class="field-group">
+                      <span class="field-label mono">Код из Telegram</span>
+                      <input
+                        v-model="otpCodeInput"
+                        type="text"
+                        class="text-input mono"
+                        placeholder="123456"
+                        :disabled="authBusy"
+                        @keyup.enter="handleVerifyCode"
+                      />
+                    </label>
+                  </div>
+                  <div class="btn-row">
+                    <button
+                      class="primary-btn"
+                      :disabled="authBusy || !otpCodeInput.trim()"
+                      @click="handleVerifyCode"
+                    >
+                      {{ authBusy ? 'Проверка...' : 'Подтвердить и войти' }}
+                    </button>
+                    <button
+                      class="secondary-btn"
+                      type="button"
+                      :disabled="authBusy"
+                      @click="otpStep = 1; authError = null"
+                    >
+                      Назад
+                    </button>
+                  </div>
+                </template>
               </div>
             </template>
           </div>
@@ -1192,5 +1323,37 @@ onUnmounted(() => {
   white-space: pre-wrap;
   word-break: break-all;
   user-select: text;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.auth-form-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.auth-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field-label {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  text-transform: uppercase;
 }
 </style>

@@ -1,9 +1,10 @@
 {
   "name": "velvet-launcher",
+  "productName": "Velvet Launcher",
   "version": "1.0.0",
-  "description": "Velvet Launcher for AITU Gaming — Minecraft 1.21.1 NeoForge 21.1.264",
+  "description": "Official AITU Gaming Minecraft Launcher",
   "main": "dist-electron/main.js",
-  "author": "AITU Gaming",
+  "author": "AITU Gaming <dev@aitu-gaming.kz>",
   "license": "MIT",
   "scripts": {
     "dev": "tsx scripts/dev.ts",
@@ -11,7 +12,9 @@
     "build:renderer": "vite build",
     "build": "npm run build:main && npm run build:renderer",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && vue-tsc --noEmit -p tsconfig.json",
-    "build:manifest": "tsx scripts/build-manifest.ts"
+    "build:manifest": "tsx scripts/build-manifest.ts",
+    "dist:linux": "npm run build && electron-builder --linux",
+    "dist:win": "npm run build && electron-builder --win"
   },
   "dependencies": {
     "@xmcl/core": "^2.16.3",
@@ -36,6 +39,7 @@
     "@types/node": "^22.15.0",
     "@vitejs/plugin-vue": "^5.2.1",
     "electron": "^35.1.5",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.25.2",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2",

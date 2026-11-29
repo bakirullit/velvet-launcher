@@ -21,6 +21,8 @@ export interface AuthAccount {
   id: string
   username: string
   uuid: string
+  telegramId: number
+  telegramTag: string
   accessToken: string
   refreshToken: string
   expiresAt: number

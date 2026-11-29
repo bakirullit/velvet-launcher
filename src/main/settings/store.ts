@@ -6,9 +6,9 @@ import type { LauncherSettings } from '../../shared/types'
 const DEFAULT_SETTINGS = (): LauncherSettings => ({
   memoryGb: 8,
   manifestUrl: 'http://127.0.0.1:8080/manifest.json',
-  serverAddress: 'play.aitu-gaming.kz:25565',
+  serverAddress: 'mc.y-not-devs.com',
   serverName: 'AITU Gaming — NorthGrid',
-  authHubUrl: 'https://hub.aitu-gaming.kz',
+  authHubUrl: 'https://aitu-gaming-hub.y-not-devs.com',
   gameDir: join(app.getPath('userData'), 'instance'),
   javaArgsExtra: '',
   minimizeOnLaunch: true,
