@@ -13,6 +13,7 @@ R2_REMOTE="${R2_REMOTE:-r2:northgrid-pack}"
 
 DRY_RUN=false
 REBUILD_MOD=false
+SKIP_SERVER_PACK=false
 PACK_VERSION=""
 
 usage() {
@@ -20,13 +21,15 @@ usage() {
 Usage: $(basename "$0") [OPTIONS] [VERSION]
 
 Syncs the upstream RuinaLand Ascension of Ages modpack, injects aitu_auth_client,
-builds dist-pack/manifest.json, and deploys to Cloudflare R2 ($R2_REMOTE).
+builds dist-pack/manifest.json, deploys to Cloudflare R2 ($R2_REMOTE),
+and builds the dedicated server-pack.
 
 Options:
-  --version <ver>   Explicit packVersion (default: auto-increment patch from manifest.json)
-  --rebuild-mod     Run ./gradlew build in $MOD_PROJECT_DIR before injecting JAR
-  --dry-run         Simulate rsync, manifest check, and rclone without modifying R2 or staging
-  -h, --help        Show this help message
+  --version <ver>     Explicit packVersion (default: auto-increment patch from manifest.json)
+  --rebuild-mod       Run ./gradlew build in $MOD_PROJECT_DIR before injecting JAR
+  --skip-server-pack  Skip building the dedicated server package
+  --dry-run           Simulate rsync, manifest check, rclone, and server-pack without modifying files
+  -h, --help          Show this help message
 EOF
 }
 
@@ -38,6 +41,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --rebuild-mod)
       REBUILD_MOD=true
+      shift
+      ;;
+    --skip-server-pack)
+      SKIP_SERVER_PACK=true
       shift
       ;;
     --version)
@@ -254,4 +261,21 @@ if [[ "$DRY_RUN" == false ]]; then
   fi
 fi
 
-log "Done! packVersion=$VERIFIED_VERSION, totalFiles=$FILE_COUNT"
+# ---------------------------------------------------------------------------
+# Step 6 — Build Dedicated Server Pack
+# ---------------------------------------------------------------------------
+SERVER_PACK_DIR="${SERVER_PACK_DIR:-$(cd "$LAUNCHER_DIR/.." && pwd)/server-pack}"
+if [[ "$SKIP_SERVER_PACK" == false ]]; then
+  log "Step 6/6: Building dedicated server pack at $SERVER_PACK_DIR..."
+  SERVER_PACK_ARGS=(--source "$STAGING_DIR" --output "$SERVER_PACK_DIR")
+  if [[ "$DRY_RUN" == true ]]; then
+    SERVER_PACK_ARGS+=(--dry-run)
+  fi
+  python3 "$SCRIPT_DIR/build-server-pack.py" "${SERVER_PACK_ARGS[@]}"
+  SERVER_MOD_COUNT="$(find "$SERVER_PACK_DIR/mods" -maxdepth 1 -type f -name '*.jar' 2>/dev/null | wc -l | tr -d ' ')"
+  log "Server pack ready: $SERVER_PACK_DIR ($SERVER_MOD_COUNT mods)"
+else
+  log "Step 6/6: Skipped server pack build (--skip-server-pack)"
+fi
+
+log "Done! packVersion=$VERIFIED_VERSION, totalFiles=$FILE_COUNT, serverPack=$SERVER_PACK_DIR"

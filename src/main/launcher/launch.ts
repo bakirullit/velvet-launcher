@@ -48,6 +48,31 @@ async function findLatestCrashReport(
   }
 }
 
+function createLineSplitter(onLine: (line: string) => void): {
+  push: (chunk: Buffer) => void
+  flush: () => void
+} {
+  let remainder = ''
+  return {
+    push(chunk: Buffer) {
+      remainder += chunk.toString('utf8')
+      const lines = remainder.split(/\r?\n/)
+      remainder = lines.pop() ?? ''
+      for (const line of lines) {
+        if (line.trim()) {
+          onLine(line)
+        }
+      }
+    },
+    flush() {
+      if (remainder.trim()) {
+        onLine(remainder)
+      }
+      remainder = ''
+    },
+  }
+}
+
 export async function launchMinecraftClient(params: LaunchClientParams): Promise<ChildProcess> {
   const { gameDir, javaPath, versionId, account, settings, mainWindow, onLog, onExit } = params
   const startedAtMs = Date.now()
@@ -92,17 +117,22 @@ export async function launchMinecraftClient(params: LaunchClientParams): Promise
     mainWindow.minimize()
   }
 
-  child.stdout?.on('data', (chunk: Buffer) => {
-    const text = chunk.toString('utf8').trimEnd()
-    if (text) onLog(text)
-  })
+  onLog(`[MC] Запущен процесс (PID: ${child.pid ?? 'unknown'}, RAM: ${minMemoryMb}-${maxMemoryMb} MiB, Версия: ${versionId})`)
 
-  child.stderr?.on('data', (chunk: Buffer) => {
-    const text = chunk.toString('utf8').trimEnd()
-    if (text) onLog(`[STDERR] ${text}`)
+  const stdoutSplitter = createLineSplitter((line) => onLog(line))
+  const stderrSplitter = createLineSplitter((line) => onLog(`[STDERR] ${line}`))
+
+  child.stdout?.on('data', (chunk: Buffer) => stdoutSplitter.push(chunk))
+  child.stderr?.on('data', (chunk: Buffer) => stderrSplitter.push(chunk))
+
+  child.on('error', (err) => {
+    onLog(`[MC:ERROR] Ошибка процесса игры: ${err.message}`)
   })
 
   child.on('close', async (code, signal) => {
+    stdoutSplitter.flush()
+    stderrSplitter.flush()
+    onLog(`[MC] Процесс завершён (code=${code ?? 'null'}, signal=${signal ?? 'null'})`)
     if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) mainWindow.restore()
       mainWindow.focus()

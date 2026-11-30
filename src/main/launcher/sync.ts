@@ -1,10 +1,11 @@
-import { downloadMultiple, ProgressTrackerMultiple } from '@xmcl/file-transfer'
 import { deserializeSync, serializeSync } from '@xmcl/nbt'
 import { app } from 'electron'
 import { createHash } from 'crypto'
-import { createReadStream, existsSync } from 'fs'
-import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'fs/promises'
+import { createReadStream, createWriteStream, existsSync } from 'fs'
+import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'fs/promises'
 import { dirname, join, posix, relative, resolve, sep } from 'path'
+import { pipeline } from 'stream/promises'
+import { Transform } from 'stream'
 import { request } from 'undici'
 import type {
   DistributionManifest,
@@ -43,6 +44,8 @@ export async function fetchRemoteManifest(manifestUrl: string): Promise<Distribu
   const res = await request(manifestUrl, {
     method: 'GET',
     headers: { accept: 'application/json', 'user-agent': 'VelvetLauncher/1.0' },
+    headersTimeout: 15_000,
+    bodyTimeout: 30_000,
   })
   if (res.statusCode < 200 || res.statusCode >= 300) {
     throw new Error(`Не удалось загрузить манифест (${res.statusCode}) с ${manifestUrl}`)
@@ -80,6 +83,72 @@ async function runPool<T>(
   await Promise.all(runners)
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolveSleep) => setTimeout(resolveSleep, ms))
+}
+
+async function downloadFileVerified(
+  url: string,
+  destPath: string,
+  expectedSha256: string,
+  expectedSize: number,
+  onBytes: (delta: number) => void,
+): Promise<void> {
+  const partPath = `${destPath}.part`
+  const maxAttempts = 3
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    let attemptBytes = 0
+    try {
+      await mkdir(dirname(destPath), { recursive: true })
+      const res = await request(url, {
+        method: 'GET',
+        headers: { 'user-agent': 'VelvetLauncher/1.0' },
+        headersTimeout: 20_000,
+        bodyTimeout: 60_000,
+      })
+
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        await res.body.dump().catch(() => {})
+        throw new Error(`HTTP ${res.statusCode}`)
+      }
+
+      const hash = createHash('sha256')
+      const meter = new Transform({
+        transform(chunk: Buffer, _encoding, callback) {
+          attemptBytes += chunk.length
+          onBytes(chunk.length)
+          hash.update(chunk)
+          callback(null, chunk)
+        },
+      })
+
+      await pipeline(res.body, meter, createWriteStream(partPath))
+
+      if (expectedSize > 0 && attemptBytes !== expectedSize) {
+        throw new Error(`Размер не совпадает (${attemptBytes} != ${expectedSize})`)
+      }
+
+      const actualSha = hash.digest('hex').toLowerCase()
+      if (expectedSha256 && actualSha !== expectedSha256.toLowerCase()) {
+        throw new Error(`SHA-256 не совпадает (${actualSha.slice(0, 8)} != ${expectedSha256.slice(0, 8)})`)
+      }
+
+      await rename(partPath, destPath)
+      return
+    } catch (err) {
+      if (attemptBytes > 0) {
+        onBytes(-attemptBytes)
+      }
+      await rm(partPath, { force: true }).catch(() => {})
+      if (attempt === maxAttempts) {
+        const msg = err instanceof Error ? err.message : String(err)
+        throw new Error(`${url}: ${msg}`)
+      }
+      await sleep(attempt * 1000)
+    }
+  }
+}
 function resolveDownloadUrl(manifestUrl: string, fileUrl: string): string {
   try {
     return new URL(fileUrl, manifestUrl).toString()
@@ -259,41 +328,42 @@ export async function syncModpack(
       totalBytes,
     })
 
-    const tracker = new ProgressTrackerMultiple()
+    let downloadedBytes = 0
+    const errors: string[] = []
+
     const progressTimer = setInterval(() => {
-      const total = tracker.total || totalBytes
-      const pct = total > 0 ? Math.min(85, 32 + Math.round((tracker.progress / total) * 53)) : 55
+      const clampedBytes = Math.max(0, Math.min(totalBytes, downloadedBytes))
+      const pct = totalBytes > 0 ? Math.min(85, 32 + Math.round((clampedBytes / totalBytes) * 53)) : 55
       onProgress({
         stage: 'sync',
         message: `Синхронизация сборки (${downloadedFiles}/${toDownload.length})...`,
         percent: pct,
-        completedBytes: tracker.progress,
-        totalBytes: total,
+        completedBytes: clampedBytes,
+        totalBytes,
         completedFiles: downloadedFiles,
         totalFiles: toDownload.length,
       })
     }, 200)
 
-    let results: PromiseSettledResult<void>[]
     try {
-      results = await downloadMultiple({
-        options: toDownload.map((entry) => ({
-          url: resolveDownloadUrl(manifestUrl, entry.url),
-          destination: join(gameDir, ...entry.path.split('/')),
-          expectedTotal: entry.size,
-        })),
-        tracker,
-        onFileComplete: async () => {
+      await runPool(toDownload, 12, async (entry) => {
+        const destPath = join(gameDir, ...entry.path.split('/'))
+        const url = resolveDownloadUrl(manifestUrl, entry.url)
+        try {
+          await downloadFileVerified(url, destPath, entry.sha256, entry.size, (delta) => {
+            downloadedBytes += delta
+          })
           downloadedFiles += 1
-        },
+        } catch (err) {
+          errors.push(err instanceof Error ? err.message : String(err))
+        }
       })
     } finally {
       clearInterval(progressTimer)
     }
 
-    const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected')
-    if (failed.length > 0) {
-      throw new Error(`Ошибка загрузки ${failed.length} файлов: ${String(failed[0].reason)}`)
+    if (errors.length > 0) {
+      throw new Error(`Ошибка загрузки ${errors.length} файлов: ${errors[0]}`)
     }
   }
 

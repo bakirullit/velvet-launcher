@@ -38,6 +38,14 @@ import {
   NEOFORGE_VERSION,
 } from './launcher/neoforge'
 import { fetchRemoteManifest, readLocalPackState, syncModpack } from './launcher/sync'
+import {
+  appendLog,
+  clearLogHistory,
+  getLogHistory,
+  logError,
+  logInfo,
+  setLogEmitter,
+} from './logger'
 import { loadSettings, saveSettings } from './settings/store'
 
 let mainWindow: BrowserWindow | null = null
@@ -52,8 +60,19 @@ function sendToRenderer(channel: string, payload: unknown): void {
   }
 }
 
+let lastLoggedProgressKey = ''
+
 function emitProgress(payload: ProgressPayload): void {
   sendToRenderer('launcher:progress', payload)
+  const key = `${payload.stage}:${payload.message}`
+  if (payload.stage !== 'idle' && key !== lastLoggedProgressKey) {
+    lastLoggedProgressKey = key
+    if (payload.stage === 'error') {
+      logError('PROGRESS', payload.message)
+    } else {
+      logInfo(payload.stage.toUpperCase(), payload.message)
+    }
+  }
 }
 
 function getRuntimeBaseDir(): string {
@@ -141,16 +160,20 @@ async function pushStatus(): Promise<LauncherStatusSnapshot> {
 
 async function refreshRemoteVersion(): Promise<void> {
   const settings = await loadSettings()
+  logInfo('UPDATE', `Проверка манифеста: ${settings.manifestUrl}`)
   try {
     const manifest = await fetchRemoteManifest(settings.manifestUrl)
     cachedRemoteVersion = manifest.packVersion
     lastError = null
+    logInfo('UPDATE', `Удалённая версия сборки: ${manifest.packVersion} (${manifest.files.length} файлов)`)
   } catch (err) {
     // Keep launcher usable offline if local installation is already present
     cachedRemoteVersion = null
+    const msg = err instanceof Error ? err.message : String(err)
+    logError('UPDATE', msg)
     const localState = await readLocalPackState(settings.gameDir)
     if (!localState) {
-      lastError = err instanceof Error ? err.message : String(err)
+      lastError = msg
     }
   }
 }
@@ -193,7 +216,7 @@ async function runLaunch(): Promise<void> {
     account,
     settings,
     mainWindow,
-    onLog: (line) => sendToRenderer('launcher:log', line),
+    onLog: (line) => appendLog(line),
     onExit: (info: GameExitInfo) => {
       activeChild = null
       if (info.code !== 0 && info.code !== null) {
@@ -369,10 +392,30 @@ function registerIpcHandlers(): void {
     }
   })
 
+  ipcMain.handle('launcher:getLogs', () => {
+    return getLogHistory()
+  })
+
+  ipcMain.handle('launcher:clearLogs', () => {
+    clearLogHistory()
+  })
+
   ipcMain.handle('launcher:windowControl', (_event, action: 'minimize' | 'close') => {
     if (!mainWindow || mainWindow.isDestroyed()) return
-    if (action === 'minimize') mainWindow.minimize()
-    if (action === 'close') mainWindow.close()
+    const win = mainWindow
+    if (action === 'minimize') {
+      setImmediate(() => {
+        if (!win.isDestroyed() && win.isMinimizable()) {
+          win.minimize()
+        }
+      })
+    } else if (action === 'close') {
+      setImmediate(() => {
+        if (!win.isDestroyed()) {
+          win.close()
+        }
+      })
+    }
   })
 }
 
@@ -390,6 +433,7 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
+      backgroundThrottling: false,
     },
   })
 
@@ -402,6 +446,8 @@ function createWindow(): void {
 }
 
 app.whenReady().then(async () => {
+  setLogEmitter((line) => sendToRenderer('launcher:log', line))
+  logInfo('LAUNCHER', `Velvet Launcher v${app.getVersion()} запущен (${process.platform}/${process.arch})`)
   registerIpcHandlers()
   createWindow()
   await refreshRemoteVersion()

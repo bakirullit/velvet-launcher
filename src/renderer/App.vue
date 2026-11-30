@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import type {
   GameExitInfo,
   LauncherSettings,
@@ -11,7 +11,6 @@ import ToastContainer, { type ToastItem } from './components/ToastContainer.vue'
 type TabId = 'home' | 'account' | 'settings' | 'logs'
 
 const SUPPORT_URL = 'https://t.me/aitu_gaming'
-const BOT_URL = 'https://t.me/aitu_gaming_bot'
 const RAM_PRESETS = [4, 6, 8, 10, 12, 16] as const
 
 const status = ref<LauncherStatusSnapshot | null>(null)
@@ -21,6 +20,7 @@ const progress = ref<ProgressPayload>({
   percent: 0,
 })
 const logs = ref<string[]>([])
+const logsTerminalRef = ref<HTMLPreElement | null>(null)
 const activeTab = ref<TabId>('home')
 const authBusy = ref(false)
 const otpStep = ref<1 | 2>(1)
@@ -34,7 +34,7 @@ let nextToastId = 1
 
 const settingsForm = reactive<LauncherSettings>({
   memoryGb: 8,
-  manifestUrl: 'http://127.0.0.1:8080/manifest.json',
+  manifestUrl: 'https://cdn.y-not-devs.com/manifest.json',
   serverAddress: 'mc.y-not-devs.com',
   serverName: 'AITU Gaming — NorthGrid',
   authHubUrl: 'https://aitu-gaming-hub.y-not-devs.com',
@@ -170,10 +170,6 @@ async function handleVerifyCode(): Promise<void> {
   }
 }
 
-function openBot(): void {
-  void window.velvet.openExternal(BOT_URL)
-}
-
 async function handleLogout(): Promise<void> {
   status.value = await window.velvet.logout()
   otpStep.value = 1
@@ -251,6 +247,26 @@ async function copyLogs(): Promise<void> {
   }
 }
 
+async function clearLogs(): Promise<void> {
+  await window.velvet.clearLogs()
+  logs.value = []
+}
+
+function scrollLogsToBottom(): void {
+  void nextTick(() => {
+    const el = logsTerminalRef.value
+    if (el) {
+      el.scrollTop = el.scrollHeight
+    }
+  })
+}
+
+watch(activeTab, (tab) => {
+  if (tab === 'logs') {
+    scrollLogsToBottom()
+  }
+})
+
 function openSupport(): void {
   void window.velvet.openExternal(SUPPORT_URL)
 }
@@ -264,8 +280,12 @@ function closeWindow(): void {
 }
 
 onMounted(async () => {
-  const initial = await window.velvet.getStatus()
+  const [initial, initialLogs] = await Promise.all([
+    window.velvet.getStatus(),
+    window.velvet.getLogs(),
+  ])
   status.value = initial
+  logs.value = initialLogs
   syncSettingsForm(initial)
 
   unsubscribers.push(
@@ -277,8 +297,11 @@ onMounted(async () => {
     }),
     window.velvet.onLog((line) => {
       logs.value.push(line)
-      if (logs.value.length > 500) {
-        logs.value.splice(0, logs.value.length - 500)
+      if (logs.value.length > 1000) {
+        logs.value.splice(0, logs.value.length - 1000)
+      }
+      if (activeTab.value === 'logs') {
+        scrollLogsToBottom()
       }
     }),
     window.velvet.onGameExit((info) => {
@@ -363,8 +386,8 @@ onUnmounted(() => {
       <!-- Subtle Frameless Window Controls -->
       <div class="window-bar drag-region">
         <div class="window-actions no-drag">
-          <button class="win-btn" title="Свернуть" @click="minimizeWindow">─</button>
-          <button class="win-btn close" title="Закрыть" @click="closeWindow">✕</button>
+          <button type="button" class="win-btn" title="Свернуть" @click.stop="minimizeWindow">─</button>
+          <button type="button" class="win-btn close" title="Закрыть" @click.stop="closeWindow">✕</button>
         </div>
       </div>
 
@@ -488,16 +511,13 @@ onUnmounted(() => {
                     </div>
                     <div class="account-sub">
                       <template v-if="otpStep === 1">
-                        Перед запросом кода откройте бота @aitu_gaming_bot и нажмите Start.
+                        Код подтверждения придёт в Telegram-бота @aitu_gaming_bot (предварительно нажмите Start).
                       </template>
                       <template v-else>
-                        Введите код подтверждения, отправленный ботом для {{ telegramTagInput }}.
+                        Введите код подтверждения, отправленный ботом @aitu_gaming_bot для {{ telegramTagInput }}.
                       </template>
                     </div>
                   </div>
-                  <button class="secondary-btn" type="button" @click="openBot">
-                    Открыть @aitu_gaming_bot ↗
-                  </button>
                 </div>
 
                 <div v-if="authError" class="error-box">
@@ -656,7 +676,7 @@ onUnmounted(() => {
                 v-model="settingsForm.manifestUrl"
                 type="text"
                 class="text-input mono"
-                placeholder="http://127.0.0.1:8080/manifest.json"
+                placeholder="https://cdn.y-not-devs.com/manifest.json"
               />
               <button
                 class="secondary-btn"
@@ -721,10 +741,10 @@ onUnmounted(() => {
             </div>
             <div class="btn-row">
               <button class="secondary-btn" @click="copyLogs">Скопировать лог</button>
-              <button class="secondary-btn" @click="logs = []">Очистить</button>
+              <button class="secondary-btn" @click="clearLogs">Очистить</button>
             </div>
           </div>
-          <pre class="logs-terminal mono">{{
+          <pre ref="logsTerminalRef" class="logs-terminal mono">{{
             logs.length ? logs.join('\n') : 'Логи клиента появятся здесь после запуска игры...'
           }}</pre>
         </section>

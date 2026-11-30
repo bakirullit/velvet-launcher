@@ -23,6 +23,8 @@ export interface VelvetBridge {
   chooseGameDir: () => Promise<LauncherStatusSnapshot>
   openExternal: (url: string) => Promise<void>
   windowControl: (action: 'minimize' | 'close') => Promise<void>
+  getLogs: () => Promise<string[]>
+  clearLogs: () => Promise<void>
   onStatus: (cb: (snapshot: LauncherStatusSnapshot) => void) => () => void
   onProgress: (cb: (progress: ProgressPayload) => void) => () => void
   onLog: (cb: (line: string) => void) => () => void
@@ -50,6 +52,8 @@ const api: VelvetBridge = {
   chooseGameDir: () => ipcRenderer.invoke('launcher:chooseGameDir'),
   openExternal: (url) => ipcRenderer.invoke('launcher:openExternal', url),
   windowControl: (action) => ipcRenderer.invoke('launcher:windowControl', action),
+  getLogs: () => ipcRenderer.invoke('launcher:getLogs'),
+  clearLogs: () => ipcRenderer.invoke('launcher:clearLogs'),
   onStatus: (cb) => subscribe('launcher:status', cb),
   onProgress: (cb) => subscribe('launcher:progress', cb),
   onLog: (cb) => subscribe('launcher:log', cb),
