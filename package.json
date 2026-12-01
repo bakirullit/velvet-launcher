@@ -16,6 +16,7 @@
     "build:server-pack": "python3 scripts/build-server-pack.py",
     "deploy:pack": "bash scripts/sync-and-deploy.sh",
     "dist:linux": "npm run build && electron-builder --linux",
+    "dist:mac": "npm run build && electron-builder --mac",
     "dist:win": "npm run build && electron-builder --win"
   },
   "dependencies": {

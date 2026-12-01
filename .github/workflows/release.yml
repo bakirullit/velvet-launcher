@@ -18,6 +18,8 @@ jobs:
         include:
           - os: windows-latest
             script: npm run dist:win
+          - os: macos-latest
+            script: npm run dist:mac
           - os: ubuntu-latest
             script: npm run dist:linux
 
@@ -38,6 +40,8 @@ jobs:
 
       - name: Build distributables
         run: ${{ matrix.script }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
 
       - name: Upload release artifacts
         uses: softprops/action-gh-release@v2
@@ -45,6 +49,9 @@ jobs:
           files: |
             release/*.exe
             release/*.exe.blockmap
+            release/*.dmg
+            release/*.dmg.blockmap
+            release/*.zip
             release/*.AppImage
             release/latest*.yml
         env:

@@ -2,8 +2,8 @@ import { download, ProgressTrackerSingle } from '@xmcl/file-transfer'
 import { open, openEntryReadStream, walkEntriesGenerator } from '@xmcl/unzip'
 import { execFile } from 'child_process'
 import { createHash } from 'crypto'
-import { createReadStream, createWriteStream } from 'fs'
 import { chmod, mkdir, readdir, rename, rm, stat } from 'fs/promises'
+import { createReadStream, createWriteStream, existsSync } from 'fs'
 import { dirname, join } from 'path'
 import { pipeline } from 'stream/promises'
 import * as tar from 'tar'
@@ -216,9 +216,14 @@ export async function ensureJava21(
     })
   }
 
+  const macHomeDir = join(extractDir, 'Contents', 'Home')
+  const sourceJavaDir = existsSync(join(macHomeDir, 'bin', getJavaExecutableName()))
+    ? macHomeDir
+    : extractDir
+
   await rm(javaDir, { recursive: true, force: true })
   await mkdir(dirname(javaDir), { recursive: true })
-  await rename(extractDir, javaDir)
+  await rename(sourceJavaDir, javaDir)
   await markBinExecutable(javaDir)
   await rm(tmpDir, { recursive: true, force: true })
 
