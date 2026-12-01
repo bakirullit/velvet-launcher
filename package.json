@@ -24,7 +24,7 @@
     "@xmcl/file-transfer": "^2.1.4",
     "@xmcl/installer": "^6.3.7",
     "@xmcl/nbt": "^3.0.3",
-    "@xmcl/unzip": "^1.0.1",
+    "@xmcl/unzip": "^2.2.0",
     "tar": "^7.4.3",
     "undici": "^7.10.0",
     "vue": "^3.5.13"
@@ -35,7 +35,7 @@
     "@xmcl/core": "^2.16.3",
     "@xmcl/file-transfer": "^2.1.4",
     "@xmcl/forge-site-parser": "^2.0.9",
-    "@xmcl/unzip": "^2.2.0",
+    "@xmcl/unzip": "$@xmcl/unzip",
     "@xmcl/yauzl": "^2.10.0"
   },
   "devDependencies": {
